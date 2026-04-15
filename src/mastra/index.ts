@@ -6,9 +6,13 @@ import { DuckDBStore } from "@mastra/duckdb";
 import { MastraCompositeStore } from '@mastra/core/storage';
 import { Observability, DefaultExporter, CloudExporter, SensitiveDataFilter } from '@mastra/observability';
 import { pageStyler } from './agents/pageStyler.js';
+import { cssExecuterTool } from './tools/css-executer-tool.js';
+import { cleanupTool } from './tools/cleanup-tool.js';
 
 export const mastra = new Mastra({
   agents: { pageStyler },
+  tools: { cssExecuterTool, cleanupTool },
+
   storage: new MastraCompositeStore({
     id: 'composite-storage',
     default: new LibSQLStore({

@@ -7,7 +7,7 @@ import { exec } from 'node:child_process';
 import puppeteer from 'puppeteer';
 
 export const htmlTool = createTool({
-  id: 'html-tool',
+  id: 'get-html',
   description: 'Atualiza o arquivo stores.js com o storeId e pathStore fornecidos, garante que o projeto está rodando, acessa a URL especificada e extrai o HTML do elemento "#app .page", salvando-o em uma pasta temporária.',
   inputSchema: z.object({
     storeId: z.string().describe('O ID da loja (ex: "9a7a57207b8f009bf8ae46e6517ac4b4")'),
@@ -30,12 +30,12 @@ export const htmlTool = createTool({
     try {
       // 1. Atualizar o arquivo stores.js
       let storesJsContent = await fs.readFile(storesJsPath, 'utf8');
-      
+
       const newConfigLine = `let pathStore = '${pathStore}'; let storeId = '${storeId}';`;
-      
+
       const lines = storesJsContent.split('\n');
       const exportIndex = lines.findIndex(line => line.includes('export { storeId, pathStore }'));
-      
+
       if (exportIndex !== -1) {
         // Comenta definições anteriores que não estejam comentadas
         const updatedLines = lines.map((line, idx) => {
@@ -44,7 +44,7 @@ export const htmlTool = createTool({
           }
           return line;
         });
-        
+
         // Insere a nova configuração logo antes do export
         updatedLines.splice(exportIndex, 0, newConfigLine);
         storesJsContent = updatedLines.join('\n');
@@ -76,17 +76,17 @@ export const htmlTool = createTool({
         const baseCommand = isMac ? 'yarn dev' : 'npx nuxt';
         const nodeVersion = '16.20.2';
         const command = `nvm use ${nodeVersion} && ${baseCommand}`;
-        
+
         console.log(`Tentando iniciar o projeto com "${command}" (${isMac ? 'Mac' : 'Windows'})...`);
-        
+
         exec(command, { cwd: targetProjectPath }, (error) => {
           if (error) {
             console.error(`Erro ao tentar rodar o projeto (${command}): ${error.message}`);
           }
         });
       }
-        
-        
+
+
       // 3. Aguarda o servidor ficar pronto e o projeto carregar (até 2 minutos)
       console.log('Aguardando o projeto carregar totalmente na porta 3000 (até 2 minutos)...');
       let ready = false;
@@ -100,7 +100,7 @@ export const htmlTool = createTool({
           const resp = await fetch('http://localhost:3000', { signal: controller.signal });
           const text = await resp.text();
           clearTimeout(timeoutId);
-          
+
           // Verifica se o servidor retornou 200 e se o corpo não parece ser apenas a tela de build do Nuxt
           // Procuramos por IDs comuns como 'app' ou '__nuxt' ou '__layout'
           if (resp.status === 200 && (text.includes('id="app"') || text.includes('id="__nuxt"') || text.includes('id="__layout"'))) {
@@ -124,15 +124,15 @@ export const htmlTool = createTool({
       }
 
       // 4. Acessar a URL e extrair o HTML
-      const browser = await puppeteer.launch({ 
+      const browser = await puppeteer.launch({
         headless: true,
-        args: ['--no-sandbox', '--disable-setuid-sandbox'] 
+        args: ['--no-sandbox', '--disable-setuid-sandbox']
       });
       const page = await browser.newPage();
-      
+
       const fullUrl = `http://localhost:3000${url.startsWith('/') ? '' : '/'}${url}`;
       console.log(`Navegando para: ${fullUrl}`);
-      
+
       try {
         await page.goto(fullUrl, { waitUntil: 'networkidle0', timeout: 90000 });
       } catch (err: any) {
@@ -165,7 +165,7 @@ export const htmlTool = createTool({
       // 5. Salvar o HTML
       const tempDir = path.join(process.cwd(), 'temp', pathStore);
       await fs.mkdir(tempDir, { recursive: true });
-      
+
       const fileName = 'index.html';
       const filePath = path.join(tempDir, fileName);
       await fs.writeFile(filePath, elementHtml);
