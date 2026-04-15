@@ -6,21 +6,23 @@ import path from 'node:path';
 
 export const figmaTool = createTool({
   id: 'get-figma-screenshot',
-  description: 'Acessa um link do Figma, busca um design por título se necessário, e captura um print.',
+  description: 'Acessa um link do Figma, busca um design por título se necessário, captura um print do design e salva na pasta temp organizada por loja.',
   inputSchema: z.object({
     figmaUrl: z.string().describe('A URL do design no Figma'),
-    designTitle: z.string().optional().describe('O título do design/frame específico (ex: "Hero Section")'),
-    themeName: z.string().optional().describe('O nome do tema (ex: alosh, classic)'),
+    designTitle: z.string().optional().describe('O título do design/frame específico (ex: "Quem somos")'),
+    themeName: z.string().optional().describe('O nome do tema (ex: alosh, alory)'),
+    pathStore: z.string().optional().describe('O path da loja (ex: alory)'),
     targetFilePath: z.string().optional().describe('O caminho manual onde o CSS será criado (opcional)'),
   }),
   outputSchema: z.object({
     imageUrl: z.string().describe('URL da imagem gerada pelo Figma'),
     localPath: z.string().describe('Caminho local onde o print foi salvo'),
     themeName: z.string().optional().describe('O nome do tema'),
+    pathStore: z.string().optional().describe('O path da loja'),
     targetFilePath: z.string().optional().describe('O caminho do arquivo destino'),
     message: z.string(),
   }),
-  execute: async ({ figmaUrl, designTitle, themeName, targetFilePath }) => {
+  execute: async ({ figmaUrl, designTitle, themeName, pathStore, targetFilePath }) => {
     const figmaToken = process.env.FIGMA_API_TOKEN;
 
     if (!figmaToken) {
@@ -30,9 +32,13 @@ export const figmaTool = createTool({
     try {
       const url = new URL(figmaUrl);
       const pathParts = url.pathname.split('/');
-      const designIndex = pathParts.indexOf('design');
-      const fileKey = pathParts[designIndex + 1];
       
+      // Busca a chave do arquivo (file key) na URL
+      const designIndex = pathParts.indexOf('design');
+      const fileIndex = pathParts.indexOf('file');
+      const idx = designIndex !== -1 ? designIndex : fileIndex;
+      const fileKey = idx !== -1 ? pathParts[idx + 1] : null;
+
       if (!fileKey) {
         throw new Error('Não foi possível extrair a chave do arquivo da URL do Figma');
       }
@@ -52,24 +58,38 @@ export const figmaTool = createTool({
 
         const fileData = await fileResponse.json();
         
-        // Função recursiva para achar o nó pelo nome
-        const findNodeByName = (node: any, name: string): any => {
-          if (node.name && node.name.toLowerCase() === name.toLowerCase()) {
-            return node;
+        // Função para achar todos os nós que batem com o nome para podermos priorizar containers
+        const findNodesByName = (node: any, name: string, results: any[] = []): any[] => {
+          if (node.name && node.name.toLowerCase().trim() === name.toLowerCase().trim()) {
+            results.push(node);
           }
           if (node.children) {
             for (const child of node.children) {
-              const found = findNodeByName(child, name);
-              if (found) return found;
+              findNodesByName(child, name, results);
             }
           }
-          return null;
+          return results;
         };
 
-        const foundNode = findNodeByName(fileData.document, designTitle);
-        if (foundNode) {
-          nodeId = foundNode.id;
-          console.log(`Encontrado nó "${designTitle}" com ID: ${nodeId}`);
+        const foundNodes = findNodesByName(fileData.document, designTitle);
+        
+        if (foundNodes.length > 0) {
+          // Prioriza containers (Frames, Components, etc.) para evitar pegar apenas o nó de texto do título
+          const containers = foundNodes.filter(n => 
+            ['FRAME', 'COMPONENT', 'INSTANCE', 'SECTION', 'GROUP'].includes(n.type)
+          );
+
+          // Pega o maior container se houver mais de um, ou o primeiro nó encontrado
+          const bestNode = containers.length > 0 
+            ? containers.reduce((prev, curr) => {
+                const prevArea = (prev.absoluteBoundingBox?.width || 0) * (prev.absoluteBoundingBox?.height || 0);
+                const currArea = (curr.absoluteBoundingBox?.width || 0) * (curr.absoluteBoundingBox?.height || 0);
+                return currArea > prevArea ? curr : prev;
+              })
+            : foundNodes[0];
+
+          nodeId = bestNode.id;
+          console.log(`Encontrado melhor nó para "${designTitle}" (tipo: ${bestNode.type}, id: ${nodeId})`);
         } else {
           console.warn(`Aviso: Design "${designTitle}" não encontrado. Usando nó da URL ou primeiro do arquivo.`);
         }
@@ -91,7 +111,7 @@ export const figmaTool = createTool({
       const imageUrl = nodeId ? images[nodeId] : Object.values(images)[0] as string;
 
       if (!imageUrl) {
-        throw new Error('Nenhuma imagem foi gerada para este design');
+        throw new Error('Nenhuma imagem foi gerada para este design. Verifique o ID do nó.');
       }
 
       // 2. Salvar a imagem localmente
@@ -99,22 +119,28 @@ export const figmaTool = createTool({
       const arrayBuffer = await imageResponse.arrayBuffer();
       const buffer = Buffer.from(arrayBuffer);
 
-      const publicDir = path.join(process.cwd(), 'src', 'mastra', 'public', 'screenshots');
-      await fs.mkdir(publicDir, { recursive: true });
+      // Usando pasta temp como solicitado nas instruções do agente, mas garantindo robustez no path
+      const tempDir = path.join(process.cwd(), 'temp');
+      const storeDir = pathStore ? path.join(tempDir, pathStore) : tempDir;
+      await fs.mkdir(storeDir, { recursive: true });
       
       const fileName = `design-${Date.now()}.png`;
-      const localPath = path.join(publicDir, fileName);
+      const localPath = path.join(storeDir, fileName);
       await fs.writeFile(localPath, buffer);
+
+      const relativePath = pathStore ? `temp/${pathStore}/${fileName}` : `temp/${fileName}`;
 
       return {
         imageUrl,
-        localPath: `src/mastra/public/screenshots/${fileName}`,
+        localPath: relativePath,
         themeName,
+        pathStore,
         targetFilePath,
-        message: `Print do design "${designTitle || 'principal'}" capturado com sucesso!`,
+        message: `Print do design "${designTitle || 'principal'}" capturado com sucesso e salvo em ${relativePath}!`,
       };
     } catch (error: any) {
       throw new Error(`Erro ao capturar print: ${error.message}`);
     }
   },
 });
+

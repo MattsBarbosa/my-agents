@@ -5,10 +5,10 @@ import { LibSQLStore } from '@mastra/libsql';
 import { DuckDBStore } from "@mastra/duckdb";
 import { MastraCompositeStore } from '@mastra/core/storage';
 import { Observability, DefaultExporter, CloudExporter, SensitiveDataFilter } from '@mastra/observability';
-import { pageCreatorAgent } from './agents/pageCreator.js';
+import { pageStyler } from './agents/pageStyler.js';
 
 export const mastra = new Mastra({
-  agents: { pageCreatorAgent },
+  agents: { pageStyler },
   storage: new MastraCompositeStore({
     id: 'composite-storage',
     default: new LibSQLStore({
